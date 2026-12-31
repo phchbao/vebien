@@ -3,3 +3,13 @@
 # http://localhost and http://localhost:5173.
 GOOGLE_CLIENT_ID=
 PUBLIC_ORIGIN=http://localhost:5173
+
+# AI stays off until both are set. Prices are US dollars per million tokens; `highestUsd` is the most one picture
+# can cost. Leave `picture` out to offer suggestions only.
+AI_API_KEY=
+AI_CONFIG='{"provider":"Name shown to users","url":"https://provider.example/v1","keyHeader":"x-api-key","headers":{},"monthlyCapUsd":20,"text":{"model":"text-model","inputUsd":1,"outputUsd":5},"picture":{"model":"picture-model","inputUsd":1,"outputUsd":30,"highestUsd":0.15,"ratios":["1:1","4:1","1:4"]}}'
+# Cloudflare's public test keys: the bot check always passes.
+TURNSTILE_SITE_KEY=1x00000000000000000000AA
+TURNSTILE_SECRET=1x0000000000000000000000000000000AA
+# Any long random text; hashes network addresses.
+ADDRESS_KEY=local-only

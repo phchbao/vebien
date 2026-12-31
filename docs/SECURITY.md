@@ -14,7 +14,7 @@ Binding for every change.
 - JPEG, PNG and WebP up to 15 MB, judged by content. SVG is refused.
 - The browser re-encodes every picture before storing it, which removes EXIF, XMP and location data. The server refuses pictures that still carry such metadata, whose content does not match their type, or that exceed the limits.
 - Object keys are built from server-side values only and are unique per upload, so erasing an old object never hits a newer one. Pictures are private and served only through the ownership check, with `X-Content-Type-Options: nosniff`.
-- A photo goes to the AI provider only after consent.
+- A photo goes to the AI provider only after consent, which counts for the named provider only, and as a reduced copy. Without consent only its colours are sent.
 
 ## 3. Accounts
 
@@ -29,15 +29,18 @@ Binding for every change.
 
 ## 4. Pages
 
-- `web/public/_headers` sets the content security policy: scripts only from our own origin and Google's sign-in script, no inline or generated code. Inline **styles** are allowed because Google's button injects them and does not display without.
-- Google's script is loaded on the account page only.
+- `web/public/_headers` sets the content security policy: scripts only from our own origin, Google's sign-in and Cloudflare's bot check, no inline or generated code. Inline **styles** are allowed because Google's button injects them and does not display without.
+- Google's script is loaded on the account page only, Cloudflare's bot check only when someone without an account uses AI.
 
 ## 5. AI spending
 
 - Allowance and maximum cost are reserved in the database before the provider is called. If that fails, the request is refused.
 - An unknown outcome keeps the maximum cost.
-- Every request has an output token limit. Users without an account pass Turnstile first.
+- Failed requests are given back, but a person may start at most three times the daily allowance, so that failures cannot be used to spend money.
+- Text requests have an output token limit; for pictures the configuration states the highest cost. Users without an account pass Turnstile first.
 - Network addresses are stored only as a keyed hash.
+- Requests ask the provider not to store them. The colour advice gets measurements only, never the words on the sign.
+- Tests use a stand-in provider. They override the developer's own key and stop if the stand-in is not the one in use.
 
 ## 6. Secrets
 

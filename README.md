@@ -6,7 +6,7 @@ Design shop signs, banners and posters at their real size, in the browser, on a 
 
 ## Status
 
-Under construction. The editor, colour check and export work on the device; sign-in and sync work against a local backend. AI suggestions are not built yet and nothing is published.
+Under construction. The editor, colour check and export work on the device; sign-in and sync work against a local backend. AI suggestions are built and tested against a stand-in provider only. Nothing is published.
 
 ## Layout
 
@@ -27,6 +27,7 @@ yarn test           # unit tests
 yarn build          # type check and production build
 yarn e2e            # browser checks on the build; needs Playwright's Chromium or CHROMIUM_PATH
 yarn e2e:sync       # two browsers with one account against the local API
+yarn e2e:ai         # AI features against a stand-in provider; needs a connection for the bot check
 yarn db:local       # apply the database migrations to a local copy
 yarn dev:api        # the API on port 8788, used by `yarn dev`; run `yarn build` once before
 ```

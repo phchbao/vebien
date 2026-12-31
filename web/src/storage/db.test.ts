@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { openDB } from 'idb';
 import { expect, it } from 'vitest';
 import { designFromBrief } from '../model/starter';
-import { deleteDesign, listDesigns, loadDesign, loadPicture, saveDesign, savePicture } from './db';
+import { changeAiHistory, deleteDesign, listDesigns, loadAiHistory, loadDesign, loadPicture, saveDesign, savePicture } from './db';
 
 const newDesign = (name: string) => designFromBrief({
   sign: { type: 'poster', widthMm: 600, heightMm: 900, construction: 'flat', depthMm: null }, lines: [name], style: 'modern',
@@ -51,4 +51,20 @@ it('keeps the state of an outdated editor as a copy', async () => {
   expect(copy.id).not.toBe(design.id);
   expect(copy.design.name).toMatch(/^Muộn \(bản sao .+\)$/);
   expect((await loadDesign(design.id))?.design.name).toBe('Sửa');
+});
+
+it('keeps the AI history as long as its design', async () => {
+  const design = newDesign('Có gợi ý');
+  await changeAiHistory(design.id, (history) => ({ ...history, pictures: [{ id: 'drawn', kind: 'background' }] }));
+  expect((await loadAiHistory(design.id)).pictures, 'no design, no history').toEqual([]);
+  await saveDesign(design);
+  await savePicture({ ...picture('drawn'), savedAt: 0 });
+  await changeAiHistory(design.id, (history) => ({ ...history, pictures: [{ id: 'drawn', kind: 'background' }] }));
+  const other = newDesign('Khác');
+  await saveDesign(other);
+  await deleteDesign(other.id);
+  expect(await loadPicture('drawn')).toBeDefined();
+  await deleteDesign(design.id);
+  expect((await loadAiHistory(design.id)).pictures).toEqual([]);
+  expect(await loadPicture('drawn')).toBeUndefined();
 });

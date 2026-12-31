@@ -22,6 +22,7 @@ export interface SyncState {
 
 const api = apiFrom((input, init) => fetch(input, init));
 export const fetchMe = api.me;
+export const aiApi = api.ai;
 
 let state: SyncState = { account: null, phase: 'idle', pending: 0, notices: [] };
 const watchers = new Set<() => void>();
@@ -125,7 +126,7 @@ export async function deleteAccount(): Promise<void> {
   announce('sync');
 }
 
-/** Without a signed-in account nothing here contacts the server. */
+/** Without a signed-in account nothing here contacts the server; only AI features do, when they are used. */
 export function startSync(): void {
   const inBackground = (retryIssues = false) => void syncNow(retryIssues).catch(() => update({ phase: 'error' }));
   let timer: ReturnType<typeof setTimeout> | undefined;

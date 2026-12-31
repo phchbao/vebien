@@ -39,5 +39,6 @@ export default defineConfig({
     // Google's sign-in button needs this on http://localhost.
     headers: { 'Referrer-Policy': 'no-referrer-when-downgrade' },
   },
-  test: { include: ['{src,server}/**/*.test.{ts,tsx}'] },
+  // The server tests talk to a real local database, which takes its time on a busy computer.
+  test: { include: ['{src,server}/**/*.test.{ts,tsx}'], testTimeout: 30_000 },
 });

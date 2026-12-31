@@ -1,5 +1,6 @@
 import { openDB, type DBSchema, type IDBPDatabase, type IDBPTransaction } from 'idb';
 import { designSchema, newId, pictureIdsOf, type Design } from '../model/design';
+import type { AiHistory } from '../ai/history';
 import { announce } from './changes';
 
 export type IssueCode = 'design-limit' | 'picture-limit' | 'service-full' | 'picture-lost' | 'refused';
@@ -44,8 +45,9 @@ interface Schema extends DBSchema {
   pictures: { key: string; value: StoredPicture };
   deletions: { key: string; value: Deletion };
   account: { key: 'current'; value: Account };
+  aiHistory: { key: string; value: AiHistory };
 }
-type StoreName = 'designs' | 'pictures' | 'deletions' | 'account';
+type StoreName = 'designs' | 'pictures' | 'deletions' | 'account' | 'aiHistory';
 export type WriteTransaction = IDBPTransaction<Schema, StoreName[], 'readwrite'>;
 
 const HOUR_MS = 3600_000;
@@ -54,12 +56,14 @@ export const NEW_SYNC_STATE = { owner: null, baseVersion: 0, pulledVersion: 0, r
 let connection: Promise<IDBPDatabase<Schema>> | undefined;
 
 function database(): Promise<IDBPDatabase<Schema>> {
-  connection ??= openDB<Schema>('vebien', 2, {
+  connection ??= openDB<Schema>('vebien', 3, {
     async upgrade(db, oldVersion, _newVersion, transaction) {
       if (oldVersion < 1) {
         db.createObjectStore('designs', { keyPath: 'id' });
         db.createObjectStore('pictures', { keyPath: 'id' });
       }
+      db.createObjectStore('aiHistory', { keyPath: 'designId' });
+      if (oldVersion >= 2) return;
       db.createObjectStore('deletions', { keyPath: 'id' });
       db.createObjectStore('account');
       for (const stored of await transaction.objectStore('designs').getAll()) {
@@ -76,7 +80,7 @@ function database(): Promise<IDBPDatabase<Schema>> {
 
 /** Runs all steps or none. Steps may only wait for the database itself. */
 export async function write<T>(steps: (transaction: WriteTransaction) => Promise<T>): Promise<T> {
-  const transaction = (await database()).transaction(['designs', 'pictures', 'deletions', 'account'], 'readwrite');
+  const transaction = (await database()).transaction(['designs', 'pictures', 'deletions', 'account', 'aiHistory'], 'readwrite');
   try {
     const result = await steps(transaction);
     await transaction.done;
@@ -136,10 +140,17 @@ export async function listDesigns(): Promise<StoredDesign[]> {
   return stored.filter((item) => isVisible(item, account)).sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
-/** Drops pictures no design uses: the released ones at once, others when they are not brand new. */
-export async function dropUnusedPictures(transaction: WriteTransaction, released: string[]): Promise<void> {
-  const pictures = transaction.objectStore('pictures');
-  const used = new Set((await transaction.objectStore('designs').getAll()).flatMap((stored) => pictureIdsOf(stored.design)));
+/** Drops the AI history of deleted designs and pictures nothing uses: the released ones at once, others when they are not brand new. */
+export async function dropUnused(transaction: WriteTransaction, released: string[]): Promise<void> {
+  const [pictures, histories] = [transaction.objectStore('pictures'), transaction.objectStore('aiHistory')];
+  const stored = await transaction.objectStore('designs').getAll();
+  const designIds = new Set(stored.map(({ id }) => id));
+  const kept: AiHistory[] = [];
+  for (const history of await histories.getAll()) {
+    if (designIds.has(history.designId)) kept.push(history);
+    else await histories.delete(history.designId);
+  }
+  const used = new Set([...stored.flatMap(({ design }) => pictureIdsOf(design)), ...kept.flatMap((history) => history.pictures.map(({ id }) => id))]);
   for (let cursor = await pictures.openCursor(); cursor; cursor = await cursor.continue()) {
     const { id, savedAt = 0 } = cursor.value;
     if (!used.has(id) && (released.includes(id) || savedAt < Date.now() - HOUR_MS)) await cursor.delete();
@@ -153,7 +164,7 @@ export async function deleteDesign(id: string): Promise<void> {
     if (!stored) return;
     await transaction.objectStore('designs').delete(id);
     if (stored.owner) await transaction.objectStore('deletions').put({ id, owner: stored.owner, baseVersion: stored.baseVersion });
-    await dropUnusedPictures(transaction, pictureIdsOf(stored.design));
+    await dropUnused(transaction, pictureIdsOf(stored.design));
   });
   announce('edit');
 }
@@ -174,4 +185,17 @@ export async function ownRecords(accountId: string): Promise<{ designs: StoredDe
   const db = await database();
   const [designs, deletions] = await Promise.all([db.getAll('designs'), db.getAll('deletions')]);
   return { designs: designs.filter(({ owner }) => owner === accountId), deletions: deletions.filter(({ owner }) => owner === accountId) };
+}
+
+export async function loadAiHistory(designId: string): Promise<AiHistory> {
+  return (await (await database()).get('aiHistory', designId)) ?? { designId, rounds: [], pictures: [] };
+}
+
+/** Results arrive late, perhaps after the design was deleted; then there is nothing to keep. */
+export async function changeAiHistory(designId: string, patch: (history: AiHistory) => AiHistory): Promise<void> {
+  await write(async (transaction) => {
+    if (!(await transaction.objectStore('designs').get(designId))) return;
+    const histories = transaction.objectStore('aiHistory');
+    await histories.put(patch((await histories.get(designId)) ?? { designId, rounds: [], pictures: [] }));
+  });
 }

@@ -16,9 +16,11 @@ import { PhotoPanel } from './PhotoPanel';
 import { PropertyPanel } from './PropertyPanel';
 import { SignCanvas } from './SignCanvas';
 import { LayerPanel, SizePanel } from './SizePanel';
+import { SuggestPanel } from './SuggestPanel';
+import { useAi, type Ai } from './useAi';
 import { useEditor, type Editor } from './useEditor';
 
-const TABS = { add: 'Thêm', photos: 'Ảnh', check: 'Màu', layers: 'Lớp', size: 'Cỡ biển', export: 'Xuất tệp' };
+const TABS = { suggest: 'Gợi ý', add: 'Thêm', photos: 'Ảnh', check: 'Màu', layers: 'Lớp', size: 'Cỡ biển', export: 'Xuất tệp' };
 type Tab = keyof typeof TABS;
 
 export default function EditorPage() {
@@ -82,10 +84,11 @@ function EditorScreen({ initial }: { initial: StoredDesign }) {
   const editor = useEditor(initial, useCallback(() => setSaveFailed(true), []));
   const { design } = editor;
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>('add');
+  const [tab, setTab] = useState<Tab>('suggest');
   const [flagged, setFlagged] = useState<string[]>([]);
   const fonts = useFonts(fontIdsOf(design));
   const pictureUrls = usePictureUrls(pictureIdsOf(design));
+  const ai = useAi(editor);
   useShortcuts(editor, selectedId, setSelectedId);
 
   const selected = design.components.find(({ id }) => id === selectedId);
@@ -120,10 +123,11 @@ function EditorScreen({ initial }: { initial: StoredDesign }) {
           <div className="min-h-0 flex-1 overflow-y-auto p-3">
             {selected
               ? <PropertyPanel design={design} item={selected} editor={editor} onSelect={setSelectedId} />
-              : <TabContent tab={tab} design={design} editor={editor} pictureUrls={pictureUrls} onSelect={setSelectedId} onFlag={setFlagged} />}
+              : <TabContent tab={tab} design={design} editor={editor} ai={ai} pictureUrls={pictureUrls} onSelect={setSelectedId} onFlag={setFlagged} />}
           </div>
         </aside>
       </div>
+      <div ref={ai.holder} className="fixed bottom-4 left-1/2 z-10 -translate-x-1/2" />
     </div>
   );
 }
@@ -132,16 +136,18 @@ interface TabContentProps {
   tab: Tab;
   design: Design;
   editor: Editor;
+  ai: Ai;
   pictureUrls: Map<string, string>;
   onSelect: (id: string) => void;
   onFlag: (ids: string[]) => void;
 }
 
-function TabContent({ tab, design, editor, pictureUrls, onSelect, onFlag }: TabContentProps) {
+function TabContent({ tab, design, editor, ai, pictureUrls, onSelect, onFlag }: TabContentProps) {
   switch (tab) {
+    case 'suggest': return <SuggestPanel design={design} editor={editor} ai={ai} />;
     case 'add': return <AddPanel design={design} editor={editor} onSelect={onSelect} />;
     case 'photos': return <PhotoPanel design={design} editor={editor} pictureUrls={pictureUrls} />;
-    case 'check': return <CheckPanel design={design} editor={editor} onFlag={onFlag} />;
+    case 'check': return <CheckPanel design={design} editor={editor} ai={ai} onFlag={onFlag} />;
     case 'layers': return <LayerPanel design={design} onSelect={onSelect} />;
     case 'size': return <SizePanel key={`${design.sign.widthMm}x${design.sign.heightMm}`} design={design} editor={editor} />;
     case 'export': return <ExportPanel design={design} />;

@@ -24,7 +24,8 @@ async function open(options) {
   page.setDefaultTimeout(10_000);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  page.on('console', (message) => message.type() === 'error' && errors.push(message.text()));
+  // There is no API here; the editor has to do without.
+  page.on('console', (message) => message.type() === 'error' && !message.location().url.endsWith('/api/ai/status') && errors.push(message.text()));
   const response = await page.goto(URL_BASE);
   assert.match(response.headers()['content-security-policy'], /default-src 'none'/);
   return { context, page, errors };

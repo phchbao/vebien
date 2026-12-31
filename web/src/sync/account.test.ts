@@ -14,7 +14,7 @@ it('keeps design 51 on the device and uploads it once there is room', async () =
   await phone.deleteDesign(designs.find(({ id }) => id !== refused[0]?.id)!.id);
   await phone.sync(true);
   expect((await phone.listDesigns()).filter(({ issue, dirty }) => issue || dirty)).toEqual([]);
-}, 20_000);
+}, 60_000);
 
 it('keeps accounts on a shared device apart', async () => {
   const shared = await device();

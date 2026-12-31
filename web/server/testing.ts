@@ -24,6 +24,10 @@ export interface ReplyBody {
   account: { id: string; email: string; name: string };
   designs: { id: string; version: number; deleted: boolean }[];
   design: Design;
+  suggestions: { design: Design; reason: string }[];
+  generations: { used: number; limit: number };
+  enabled: boolean;
+  advice: string;
   error?: string;
 }
 export interface Reply {
@@ -40,9 +44,11 @@ export async function call(env: Env, method: string, path: string, options: { co
   const headers = { Origin: ORIGIN, ...(options.cookie && { Cookie: options.cookie }), ...(length && { 'Content-Length': String(length) }), ...options.headers };
   const work: Promise<unknown>[] = [];
   const response = await handleApi(new Request(`${ORIGIN}/api/${path}`, { method, headers, body: body as BodyInit }), env, (promise) => work.push(promise));
-  await Promise.all(work);
   const isJson = response.headers.get('Content-Type') === 'application/json';
-  return { status: response.status, body: (isJson ? await response.clone().json() : null) as ReplyBody, response };
+  // Read first: the background work of a streamed answer ends only when the answer has been read.
+  const text = isJson ? await response.clone().text() : '';
+  await Promise.all(work);
+  return { status: response.status, body: (isJson ? JSON.parse(text) : null) as ReplyBody, response };
 }
 
 const base64Url = (bytes: Uint8Array | string) => Buffer.from(bytes).toString('base64url');

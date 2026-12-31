@@ -4,6 +4,14 @@ export interface Env {
   DB: D1Database;
   PICTURES: R2Bucket;
   GOOGLE_CLIENT_ID?: string;
+  /** Provider, address, models and prices as JSON (see .dev.vars.example); AI is off without it. */
+  AI_CONFIG?: string;
+  AI_API_KEY?: string;
+  /** Without the next three, AI needs an account. */
+  TURNSTILE_SITE_KEY?: string;
+  TURNSTILE_SECRET?: string;
+  /** Random text that keeps stored hashes of network addresses from being guessed. */
+  ADDRESS_KEY?: string;
   /** Set in development only, where the page and the API have different ports. */
   PUBLIC_ORIGIN?: string;
 }
@@ -24,7 +32,7 @@ export function noContent(headers: Record<string, string> = {}): Response {
   return new Response(null, { status: 204, headers: { ...COMMON_HEADERS, ...headers } });
 }
 
-export function binary(body: ReadableStream, mime: string): Response {
+export function binary(body: ReadableStream | null, mime: string): Response {
   return new Response(body, { headers: { ...COMMON_HEADERS, 'Content-Type': mime } });
 }
 

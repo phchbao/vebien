@@ -1,5 +1,5 @@
 import { pictureIdsOf, type Design } from '../model/design';
-import { copyOf, dropUnusedPictures, NEW_SYNC_STATE, write, type Account, type IssueCode, type StoredDesign, type StoredPicture, type WriteTransaction } from './db';
+import { copyOf, dropUnused, NEW_SYNC_STATE, write, type Account, type IssueCode, type StoredDesign, type StoredPicture, type WriteTransaction } from './db';
 
 export interface RemoteDesign {
   design: Design;
@@ -78,7 +78,7 @@ export function removeDeletedElsewhere(known: StoredDesign): Promise<void> {
     const stored = await transaction.objectStore('designs').get(known.id);
     if (stored?.revision !== known.revision) return;
     await transaction.objectStore('designs').delete(known.id);
-    await dropUnusedPictures(transaction, pictureIdsOf(stored.design));
+    await dropUnused(transaction, pictureIdsOf(stored.design));
   });
 }
 
@@ -103,7 +103,7 @@ export function forgetAccount(accountId: string): Promise<void> {
     const designs = transaction.objectStore('designs');
     const synced = (await designs.getAll()).filter(({ owner, dirty }) => owner === accountId && !dirty);
     for (const { id } of synced) await designs.delete(id);
-    await dropUnusedPictures(transaction, synced.flatMap(({ design }) => pictureIdsOf(design)));
+    await dropUnused(transaction, synced.flatMap(({ design }) => pictureIdsOf(design)));
     await transaction.objectStore('account').delete('current');
   });
 }

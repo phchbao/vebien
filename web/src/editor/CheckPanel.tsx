@@ -4,6 +4,7 @@ import { checkColors, type CheckResult } from '../color/runCheck';
 import { updateComponent, type Design } from '../model/design';
 import { Swatches } from './ColorField';
 import { PURPOSE_LABELS } from './PhotoPanel';
+import type { Ai } from './useAi';
 import type { Editor } from './useEditor';
 
 const RATING_LABELS: Record<Rating, string> = { good: 'Dễ đọc', weak: 'Hơi khó đọc', poor: 'Khó đọc' };
@@ -24,23 +25,35 @@ const RELATION_ADVICE: Record<Relation, string> = {
 interface Props {
   design: Design;
   editor: Editor;
+  ai: Ai;
   onFlag: (ids: string[]) => void;
 }
 
-export function CheckPanel({ design, editor, onFlag }: Props) {
+export function CheckPanel({ design, editor, ai, onFlag }: Props) {
   const [checked, setChecked] = useState<{ design: Design; result: CheckResult } | null>(null);
   const [status, setStatus] = useState<'idle' | 'busy' | 'failed'>('idle');
+  const [advice, setAdvice] = useState<{ result: CheckResult; text: string | null } | null>(null);
 
-  const run = async (target: Design) => {
+  const run = async (target: Design): Promise<CheckResult | null> => {
     setStatus('busy');
     try {
       const result = await checkColors(target);
       setChecked({ design: target, result });
       onFlag(result.texts.filter(({ rating }) => rating === 'poor').map(({ componentId }) => componentId));
       setStatus('idle');
+      return result;
     } catch {
       setStatus('failed');
+      return null;
     }
+  };
+  /** AI is asked only on this button, not after every colour tried. */
+  const check = async () => {
+    const result = await run(design);
+    if (!result || (result.texts.length === 0 && result.fits.length === 0)) return;
+    setAdvice({ result, text: '' });
+    const text = await ai.advise(result);
+    setAdvice((current) => (current?.result === result ? { result, text } : current));
   };
   const apply = (next: Design) => {
     editor.change(next);
@@ -49,11 +62,13 @@ export function CheckPanel({ design, editor, onFlag }: Props) {
   const result = checked?.result;
   return (
     <div className="space-y-3">
-      <button type="button" className="btn-primary" disabled={status === 'busy'} onClick={() => void run(design)}>{status === 'busy' ? 'Đang kiểm tra…' : 'Kiểm tra phối màu'}</button>
+      <button type="button" className="btn-primary" disabled={status === 'busy'} onClick={() => void check()}>{status === 'busy' ? 'Đang kiểm tra…' : 'Kiểm tra phối màu'}</button>
       {status === 'failed' && <p role="alert" className="text-sm text-red-700">Chưa kiểm tra được. Hãy thử lại.</p>}
       {result && (
         <div className="space-y-3" aria-live="polite">
           <p className="text-sm text-stone-700">Đây chỉ là lời khuyên, biển không tự đổi.</p>
+          {advice?.result === result && advice.text === '' && <p className="text-sm text-stone-700">AI đang viết lời khuyên…</p>}
+          {advice?.result === result && advice.text && <p className="rounded-lg bg-teal-50 p-3 text-sm"><span className="font-semibold">Lời khuyên từ AI:</span> {advice.text}</p>}
           {checked.design !== design && <p className="text-sm text-amber-900">Biển đã thay đổi sau lần kiểm tra này.</p>}
           <ul className="space-y-3">
             {result.texts.map((finding) => (

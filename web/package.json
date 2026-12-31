@@ -17,7 +17,8 @@
     "dev:api": "yarn -s db:local && wrangler pages dev dist --port 8788",
     "db:local": "wrangler d1 migrations apply vebien --local",
     "e2e": "node e2e/run.mjs",
-    "e2e:sync": "node e2e/sync.mjs"
+    "e2e:sync": "node e2e/sync.mjs",
+    "e2e:ai": "node e2e/ai.mjs"
   },
   "dependencies": {
     "idb": "^8.0.4",

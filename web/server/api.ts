@@ -1,4 +1,6 @@
 import { accountOf, deleteAccount, signIn, signOut, type Account } from './accounts.ts';
+import { AI_ROUTES } from './ai/routes.ts';
+import { cleanUpAi } from './ai/usage.ts';
 import { deleteDesign, getDesign, listDesigns, putDesign } from './designs.ts';
 import { checkOrigin, HttpError, json, type Env } from './http.ts';
 import { cleanUp, getPicture, putPicture } from './pictures.ts';
@@ -16,7 +18,11 @@ const OWNER_ROUTES: Record<string, OwnerRoute> = {
   'PUT pictures/:id': putPicture,
 };
 
-async function answer(request: Request, env: Env): Promise<Response> {
+type WaitUntil = (work: Promise<unknown>) => void;
+
+const find = <T>(routes: Record<string, T>, route: string) => (Object.hasOwn(routes, route) ? routes[route] : undefined);
+
+async function answer(request: Request, env: Env, waitUntil: WaitUntil): Promise<Response> {
   const [resource = '', id = '', ...rest] = new URL(request.url).pathname.replace(/^\/api\//, '').split('/');
   const route = `${request.method} ${resource}${id && '/:id'}`;
   if (request.method !== 'GET') checkOrigin(request, env);
@@ -26,7 +32,9 @@ async function answer(request: Request, env: Env): Promise<Response> {
     case 'POST session': return signIn(request, env);
     case 'DELETE session': return signOut(request, env);
   }
-  const handler = Object.hasOwn(OWNER_ROUTES, route) ? OWNER_ROUTES[route] : undefined;
+  const ai = find(AI_ROUTES, `${request.method} ${resource}/${id}`);
+  if (ai) return ai({ request, env, waitUntil });
+  const handler = find(OWNER_ROUTES, route);
   if (!handler) throw new HttpError(404, 'not-found');
   const account = await accountOf(request, env);
   // A device names the account whose designs it holds, so they never end up in another one after a switch.
@@ -35,10 +43,10 @@ async function answer(request: Request, env: Env): Promise<Response> {
   return handler(request, account, id, env);
 }
 
-export async function handleApi(request: Request, env: Env, waitUntil: (work: Promise<unknown>) => void): Promise<Response> {
+export async function handleApi(request: Request, env: Env, waitUntil: WaitUntil): Promise<Response> {
   try {
-    const response = await answer(request, env);
-    if (request.method !== 'GET' || request.url.endsWith('/api/me')) waitUntil(cleanUp(env));
+    const response = await answer(request, env, waitUntil);
+    if (request.method !== 'GET' || request.url.endsWith('/api/me')) waitUntil(Promise.all([cleanUp(env), cleanUpAi(env)]));
     return response;
   } catch (error) {
     if (error instanceof HttpError) return json({ error: error.code, ...error.details }, error.status);

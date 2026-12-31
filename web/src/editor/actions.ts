@@ -28,9 +28,22 @@ export function newIcon(design: Design, iconId: string): Component {
   return { ...centred(design, side, side), kind: 'icon', iconId, color: STYLE_LOOKS[design.style].accent };
 }
 
-export function newPicture(design: Design, picture: StoredPicture): Component {
+type PictureSize = Pick<StoredPicture, 'id' | 'width' | 'height'>;
+
+export function newPicture(design: Design, picture: PictureSize): Component {
   const scale = Math.min((design.sign.widthMm * 0.5) / picture.width, (design.sign.heightMm * 0.5) / picture.height);
   return { ...centred(design, picture.width * scale, picture.height * scale), kind: 'picture', pictureId: picture.id, pixelWidth: picture.width };
+}
+
+/** A background fills the sign behind everything and replaces earlier ones; an illustration goes on top. Null when the sign is full. */
+export function withAiPicture(design: Design, picture: PictureSize, kind: 'background' | 'illustration', earlierBackgrounds: string[]): Design | null {
+  const isBackground = kind === 'background';
+  const kept = design.components.filter((item) => !(isBackground && item.kind === 'picture' && earlierBackgrounds.includes(item.pictureId)));
+  if (kept.length >= LIMITS.maxComponents || kept.filter((item) => item.kind === 'picture').length >= LIMITS.maxPlacedPictures) return null;
+  const item = newPicture(design, picture);
+  if (!isBackground) return { ...design, components: [...kept, item] };
+  const { widthMm, heightMm } = design.sign;
+  return { ...design, components: [{ ...item, x: 0, y: 0, w: widthMm, h: heightMm }, ...kept] };
 }
 
 export function duplicateOf(item: Component, design: Design): Component {

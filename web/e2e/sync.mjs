@@ -1,44 +1,26 @@
 // Two browsers with one account against the real API on a temporary local database: `yarn build && yarn e2e:sync`.
 // Only Google itself is replaced: its script by a plain button, its token check by sessions seeded in the database.
 import assert from 'node:assert/strict';
-import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright-core';
+import { startServer } from './server.mjs';
 
 const OUT = 'e2e/out';
-const PORT = 8789;
-const URL_BASE = `http://localhost:${PORT}`;
-const WRANGLER = 'node_modules/wrangler/bin/wrangler.js';
 const ACCOUNT = { id: 'e2e', email: 'chu.quan@example.com', name: 'Chủ Quán' };
 mkdirSync(OUT, { recursive: true });
 
-const state = mkdtempSync(join(tmpdir(), 'vebien-e2e-'));
 const tokens = Array.from({ length: 3 }, () => randomBytes(32).toString('hex'));
-const seed = [
-  ...readdirSync('migrations').sort().map((file) => readFileSync(`migrations/${file}`, 'utf8')),
-  `INSERT INTO accounts VALUES ('${ACCOUNT.id}', 'e2e', '${ACCOUNT.email}', '${ACCOUNT.name}', 0);`,
-  ...tokens.map((token) => `INSERT INTO sessions VALUES ('${createHash('sha256').update(token).digest('hex')}', '${ACCOUNT.id}', ${Date.now() + 3600_000});`),
-].join('\n');
-writeFileSync(join(state, 'seed.sql'), seed);
-execFileSync(process.execPath, [WRANGLER, 'd1', 'execute', 'vebien', '--local', '--persist-to', state, '--file', join(state, 'seed.sql')], { stdio: 'pipe' });
-
-let serverLog = '';
-const server = spawn(process.execPath, [WRANGLER, 'pages', 'dev', 'dist', '--port', String(PORT), '--inspector-port', '0', '--persist-to', state,
-  '--binding', `PUBLIC_ORIGIN=${URL_BASE}`, 'GOOGLE_CLIENT_ID=e2e', '--show-interactive-dev-session=false'], { stdio: 'pipe' });
-server.stdout.on('data', (data) => { serverLog += data; });
-server.stderr.on('data', (data) => { serverLog += data; });
+const server = await startServer({
+  port: 8789,
+  bindings: { GOOGLE_CLIENT_ID: 'e2e' },
+  seed: [
+    `INSERT INTO accounts VALUES ('${ACCOUNT.id}', 'e2e', '${ACCOUNT.email}', '${ACCOUNT.name}', 0);`,
+    ...tokens.map((token) => `INSERT INTO sessions VALUES ('${createHash('sha256').update(token).digest('hex')}', '${ACCOUNT.id}', ${Date.now() + 3600_000});`),
+  ],
+});
+const URL_BASE = server.url;
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
-
-async function serverReady() {
-  for (let i = 0; i < 60; i += 1) {
-    if ((await fetch(`${URL_BASE}/api/me`).catch(() => null))?.ok) return;
-    await new Promise((resolve) => setTimeout(resolve, 500));
-  }
-  throw new Error('the server did not start');
-}
 
 const errors = [];
 async function open(name, options) {
@@ -86,16 +68,17 @@ async function scenario() {
   ]);
   // A design with a logo, made before signing in.
   let requests = 0;
-  phone.on('request', (request) => { if (request.url().includes('/api/')) requests += 1; });
+  phone.on('request', (request) => { if (/\/api\/(?!ai\/status)/.test(request.url())) requests += 1; });
   await phone.getByLabel('Ngang', { exact: true }).fill('4');
   await phone.getByLabel('Cao', { exact: true }).fill('1,2');
   await phone.getByLabel('Nội dung, mỗi ý một dòng').fill('Quán Ốc\n0901 234 567');
   await phone.getByRole('button', { name: 'Tạo biển' }).click();
+  await phone.getByRole('button', { name: 'Thêm' }).click();
   await phone.getByText('+ Logo / ảnh').locator('input').setInputFiles('e2e/shop-front.jpg');
   await phone.locator('svg image').first().waitFor({ state: 'attached' });
   await phone.waitForTimeout(600);
   const editorUrl = phone.url();
-  assert.equal(requests, 0, 'nothing is sent without an account');
+  assert.equal(requests, 0, 'nothing but the question whether AI is on is sent without an account');
 
   await signIn(phone);
   await phone.screenshot({ path: `${OUT}/sync-account.png` });
@@ -162,16 +145,13 @@ async function scenario() {
 const started = Date.now();
 let failed = false;
 try {
-  await serverReady();
   await scenario();
   console.log(`ok   two devices, one account (${((Date.now() - started) / 1000).toFixed(1)} s)`);
 } catch (error) {
   failed = true;
-  console.log(`FAIL two devices, one account\n${error.stack}\n${errors.join('\n')}\n--- server\n${serverLog.slice(-3000)}`);
+  console.log(`FAIL two devices, one account\n${error.stack}\n${errors.join('\n')}\n--- server\n${server.log().slice(-3000)}`);
   for (const [index, page] of browser.contexts().flatMap((context) => context.pages()).entries()) await page.screenshot({ path: `${OUT}/sync-failed-${index}.png` });
 }
 await browser.close();
-if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(server.pid), '/t', '/f']);
-else server.kill();
-rmSync(state, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+server.stop();
 process.exit(failed ? 1 : 0);

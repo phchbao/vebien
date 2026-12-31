@@ -8,13 +8,28 @@ const PALETTE_SIDE_PX = 64;
 
 export class PictureError extends Error {}
 
-function canvasFrom(source: CanvasImageSource, width: number, height: number) {
+interface Area {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** The largest centred part with the given proportions; all of it without any. */
+function areaOf({ width, height }: ImageBitmap, ratio?: number): Area {
+  const w = ratio ? Math.min(width, height * ratio) : width;
+  const h = ratio ? Math.min(height, width / ratio) : height;
+  return { x: (width - w) / 2, y: (height - h) / 2, w, h };
+}
+
+function canvasFrom(source: ImageBitmap, area: Area, longest: number) {
+  const [width, height] = sizeWithin(area.w, area.h, longest);
   const canvas = document.createElement('canvas');
   [canvas.width, canvas.height] = [width, height];
   const context = canvas.getContext('2d', { willReadFrequently: true });
   if (!context) throw new PictureError('Trình duyệt không xử lý được ảnh này.');
-  context.drawImage(source, 0, 0, width, height);
-  return { canvas, pixels: () => context.getImageData(0, 0, width, height).data };
+  context.drawImage(source, area.x, area.y, area.w, area.h, 0, 0, width, height);
+  return { canvas, width, height, pixels: () => context.getImageData(0, 0, width, height).data };
 }
 
 function sizeWithin(width: number, height: number, longest: number): [number, number] {
@@ -40,8 +55,26 @@ async function withoutMetadata(blob: Blob): Promise<Blob> {
   return new Blob(info.kept.map(([start, end]) => bytes.subarray(start, end)), { type: info.mime });
 }
 
-/** Checks a chosen file, redraws it (which drops all metadata) and stores it on the device. */
-export async function pictureFromFile(file: File): Promise<{ picture: StoredPicture; palette: Swatch[] }> {
+async function encoded(canvas: HTMLCanvasElement, type: string, quality: number): Promise<Blob> {
+  const drawn = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, quality));
+  if (!drawn) throw new PictureError('Ảnh quá lớn so với bộ nhớ của máy.');
+  return withoutMetadata(drawn);
+}
+
+/** A reduced copy without metadata, as base64. */
+export async function smallJpeg(picture: Blob, longest: number): Promise<string> {
+  const bitmap = await createImageBitmap(picture);
+  try {
+    const { canvas } = canvasFrom(bitmap, areaOf(bitmap), longest);
+    const bytes = new Uint8Array(await (await encoded(canvas, 'image/jpeg', 0.8)).arrayBuffer());
+    return btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(''));
+  } finally {
+    bitmap.close();
+  }
+}
+
+/** Checks a chosen file, redraws it (which drops all metadata), cuts it to `ratio` if given, and stores it on the device. */
+export async function pictureFromFile(file: Blob, ratio?: number): Promise<{ picture: StoredPicture; palette: Swatch[] }> {
   if (file.size > MAX_BYTES) throw new PictureError('Ảnh lớn hơn 15 MB. Hãy chọn ảnh nhỏ hơn.');
   const head = new Uint8Array(await file.slice(0, 16).arrayBuffer());
   const mime = mimeFromBytes(head);
@@ -50,13 +83,11 @@ export async function pictureFromFile(file: File): Promise<{ picture: StoredPict
     throw new PictureError('Không đọc được ảnh này. Có thể tệp đã hỏng.');
   });
   try {
-    const small = canvasFrom(bitmap, ...sizeWithin(bitmap.width, bitmap.height, PALETTE_SIDE_PX));
-    const [width, height] = sizeWithin(bitmap.width, bitmap.height, MAX_SIDE_PX);
-    const { canvas, pixels } = canvasFrom(bitmap, width, height);
+    const area = areaOf(bitmap, ratio);
+    const small = canvasFrom(bitmap, area, PALETTE_SIDE_PX);
+    const { canvas, width, height, pixels } = canvasFrom(bitmap, area, MAX_SIDE_PX);
     const type = mime !== 'image/jpeg' && isTransparent(pixels()) ? 'image/png' : 'image/jpeg';
-    const drawn = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, 0.9));
-    if (!drawn) throw new PictureError('Ảnh quá lớn so với bộ nhớ của máy.');
-    const blob = await withoutMetadata(drawn);
+    const blob = await encoded(canvas, type, 0.9);
     const picture = { id: await sha256Hex(blob), blob, width, height, savedAt: Date.now() };
     await savePicture(picture);
     return { picture, palette: paletteFromPixels(small.pixels()) };

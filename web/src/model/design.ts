@@ -19,7 +19,8 @@ export const CONSTRUCTIONS = ['flat', 'lightbox', 'raised'] as const;
 export const STYLES = ['modern', 'traditional', 'cute', 'luxury', 'bold'] as const;
 export const PHOTO_PURPOSES = ['surroundings', 'neighbour', 'existing'] as const;
 
-const color = z.string().regex(/^#[0-9a-f]{6}$/);
+export const colorSchema = z.string().regex(/^#[0-9a-f]{6}$/);
+const color = colorSchema;
 const id = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 const side = z.number().min(LIMITS.minSideMm).max(LIMITS.maxSideMm);
 
@@ -68,18 +69,19 @@ export const signSchema = z.strictObject({
   depthMm: z.number().min(5).max(1000).nullable(),
 });
 
-const guidancePhoto = z.strictObject({
-  pictureId: id,
+export const photoColorsSchema = z.strictObject({
   purpose: z.enum(PHOTO_PURPOSES),
   palette: z.array(z.strictObject({ color, share: z.number().min(0).max(1) })).max(8),
 });
+const guidancePhoto = photoColorsSchema.extend({ pictureId: id });
+export const linesSchema = z.array(z.string().min(1).max(LIMITS.maxTextLength)).min(1).max(LIMITS.maxLines);
 
 export const designSchema = z.strictObject({
   version: z.literal(1),
   id,
   name: z.string().min(1).max(120),
   sign: signSchema,
-  lines: z.array(z.string().min(1).max(LIMITS.maxTextLength)).min(1).max(LIMITS.maxLines),
+  lines: linesSchema,
   style: z.enum(STYLES),
   background: color,
   /** Drawn in order: the first component is at the back. */
