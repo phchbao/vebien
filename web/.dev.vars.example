@@ -1,0 +1,5 @@
+# Copy to .dev.vars (ignored by git) for `yarn dev:api`.
+# The client id is public. Create it in Google Cloud Console with the origins
+# http://localhost and http://localhost:5173.
+GOOGLE_CLIENT_ID=
+PUBLIC_ORIGIN=http://localhost:5173

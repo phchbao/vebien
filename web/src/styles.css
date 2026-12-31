@@ -1,0 +1,11 @@
+@import 'tailwindcss';
+
+html, body, #root { height: 100%; }
+body { @apply bg-stone-50 text-stone-900 antialiased; }
+
+@layer components {
+  .btn { @apply inline-flex min-h-11 items-center justify-center gap-1 rounded-lg border border-stone-300 bg-white px-3 text-sm font-medium hover:bg-stone-100 disabled:opacity-40; }
+  .btn-primary { @apply inline-flex min-h-11 items-center justify-center rounded-lg bg-teal-700 px-4 font-semibold text-white hover:bg-teal-800 disabled:opacity-40; }
+  .field { @apply min-h-11 w-full rounded-lg border border-stone-300 bg-white px-3 text-base; }
+}
+:focus-visible { outline: 2px solid var(--color-teal-600); outline-offset: 2px; }
